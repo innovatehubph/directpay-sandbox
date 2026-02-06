@@ -1,0 +1,610 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Lucky777 Casino - Cashier</title>
+  <meta name="robots" content="noindex, nofollow">
+  <link rel="icon" href="/favicon.ico">
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            casino: { dark: '#0f0f1a', card: '#1a1a2e', gold: '#ffd700', accent: '#ff6b35' }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    @import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700;800&display=swap');
+    * { font-family: 'Poppins', sans-serif; }
+    .gold-gradient { background: linear-gradient(135deg, #ffd700, #ff8c00); -webkit-background-clip: text; -webkit-text-fill-color: transparent; }
+    .btn-gold { background: linear-gradient(135deg, #ffd700, #ff8c00); }
+    .btn-gold:hover { background: linear-gradient(135deg, #ffec00, #ffa500); }
+    .glow { box-shadow: 0 0 30px rgba(255, 215, 0, 0.3); }
+    .card-glow:hover { box-shadow: 0 0 20px rgba(255, 215, 0, 0.2); }
+  </style>
+</head>
+<body class="bg-casino-dark min-h-screen text-white">
+  <!-- Header -->
+  <header class="bg-casino-card border-b border-white/10">
+    <div class="max-w-6xl mx-auto px-4 py-4 flex items-center justify-between">
+      <div class="flex items-center gap-3">
+        <div class="text-3xl">🎰</div>
+        <div>
+          <h1 class="text-xl font-bold gold-gradient">Lucky777</h1>
+          <p class="text-xs text-white/50">Online Casino</p>
+        </div>
+      </div>
+      <div class="flex items-center gap-4">
+        <div class="text-right">
+          <p class="text-xs text-white/50">Balance</p>
+          <p class="text-lg font-bold text-green-400" id="balanceDisplay">₱0.00</p>
+        </div>
+        <div class="w-10 h-10 bg-gradient-to-br from-yellow-500 to-orange-500 rounded-full flex items-center justify-center font-bold">
+          U
+        </div>
+        <button onclick="openSettings()" class="p-2 hover:bg-white/10 rounded-lg transition">
+          <svg class="w-5 h-5" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M10.325 4.317c.426-1.756 2.924-1.756 3.35 0a1.724 1.724 0 002.573 1.066c1.543-.94 3.31.826 2.37 2.37a1.724 1.724 0 001.065 2.572c1.756.426 1.756 2.924 0 3.35a1.724 1.724 0 00-1.066 2.573c.94 1.543-.826 3.31-2.37 2.37a1.724 1.724 0 00-2.572 1.065c-.426 1.756-2.924 1.756-3.35 0a1.724 1.724 0 00-2.573-1.066c-1.543.94-3.31-.826-2.37-2.37a1.724 1.724 0 00-1.065-2.572c-1.756-.426-1.756-2.924 0-3.35a1.724 1.724 0 001.066-2.573c-.94-1.543.826-3.31 2.37-2.37.996.608 2.296.07 2.572-1.065z"/><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 12a3 3 0 11-6 0 3 3 0 016 0z"/></svg>
+        </button>
+      </div>
+    </div>
+  </header>
+
+  <main class="max-w-4xl mx-auto px-4 py-8">
+    <!-- Tabs -->
+    <div class="flex gap-2 mb-6">
+      <button onclick="switchTab('cashin')" id="tabCashin" class="flex-1 py-3 px-6 rounded-xl font-semibold transition-all bg-gradient-to-r from-green-500 to-emerald-600 text-white">
+        💵 Cash In
+      </button>
+      <button onclick="switchTab('cashout')" id="tabCashout" class="flex-1 py-3 px-6 rounded-xl font-semibold transition-all bg-casino-card text-white/70 hover:bg-white/10">
+        💸 Cash Out
+      </button>
+    </div>
+
+    <!-- Cash In Panel -->
+    <div id="panelCashin" class="bg-casino-card rounded-2xl p-6 glow">
+      <h2 class="text-xl font-bold mb-6">Deposit Funds</h2>
+      
+      <!-- Quick Amounts -->
+      <div class="grid grid-cols-4 gap-3 mb-6">
+        <button onclick="setAmount(100)" class="py-3 bg-white/5 hover:bg-white/10 rounded-xl font-semibold transition border border-white/10">₱100</button>
+        <button onclick="setAmount(500)" class="py-3 bg-white/5 hover:bg-white/10 rounded-xl font-semibold transition border border-white/10">₱500</button>
+        <button onclick="setAmount(1000)" class="py-3 bg-white/5 hover:bg-white/10 rounded-xl font-semibold transition border border-white/10">₱1,000</button>
+        <button onclick="setAmount(5000)" class="py-3 bg-white/5 hover:bg-white/10 rounded-xl font-semibold transition border border-white/10">₱5,000</button>
+      </div>
+
+      <!-- Amount Input -->
+      <div class="mb-6">
+        <label class="text-sm text-white/60 mb-2 block">Enter Amount (Min: ₱100)</label>
+        <div class="relative">
+          <span class="absolute left-4 top-1/2 -translate-y-1/2 text-white/50 text-lg">₱</span>
+          <input type="number" id="cashinAmount" min="100" value="100" placeholder="0.00"
+            class="w-full bg-white/5 border border-white/10 rounded-xl py-4 px-10 text-2xl font-bold focus:outline-none focus:border-yellow-500 transition">
+        </div>
+      </div>
+
+      <!-- Deposit Button -->
+      <button onclick="createDeposit()" id="depositBtn" class="btn-gold w-full py-4 rounded-xl font-bold text-black text-lg transition transform hover:scale-[1.02] active:scale-[0.98]">
+        🚀 Deposit Now
+      </button>
+
+      <p class="text-center text-white/40 text-sm mt-4">Powered by <a href="https://directpayph.com" target="_blank" class="text-yellow-500 hover:underline">DirectPay</a></p>
+    </div>
+
+    <!-- Cash Out Panel -->
+    <div id="panelCashout" class="bg-casino-card rounded-2xl p-6 glow hidden">
+      <h2 class="text-xl font-bold mb-6">Withdraw Funds</h2>
+      
+      <!-- Bank Selector -->
+      <div class="mb-4">
+        <label class="text-sm text-white/60 mb-2 block">Select Bank/E-Wallet</label>
+        <select id="bankCode" class="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 focus:outline-none focus:border-yellow-500 transition">
+          <option value="0093">GCash</option>
+          <option value="0483">Maya</option>
+          <option value="0010">BPI</option>
+          <option value="0053">BDO</option>
+          <option value="0041">UnionBank</option>
+        </select>
+      </div>
+
+      <!-- Account Number -->
+      <div class="mb-4">
+        <label class="text-sm text-white/60 mb-2 block">Account Number</label>
+        <input type="text" id="accountNumber" placeholder="09XX XXX XXXX"
+          class="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 focus:outline-none focus:border-yellow-500 transition">
+      </div>
+
+      <!-- Account Name -->
+      <div class="mb-4">
+        <label class="text-sm text-white/60 mb-2 block">Account Name</label>
+        <input type="text" id="accountName" placeholder="Juan Dela Cruz"
+          class="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 focus:outline-none focus:border-yellow-500 transition">
+      </div>
+
+      <!-- Amount -->
+      <div class="mb-6">
+        <label class="text-sm text-white/60 mb-2 block">Withdrawal Amount (Min: ₱100)</label>
+        <div class="relative">
+          <span class="absolute left-4 top-1/2 -translate-y-1/2 text-white/50 text-lg">₱</span>
+          <input type="number" id="cashoutAmount" min="100" value="100" placeholder="0.00"
+            class="w-full bg-white/5 border border-white/10 rounded-xl py-4 px-10 text-2xl font-bold focus:outline-none focus:border-yellow-500 transition">
+        </div>
+      </div>
+
+      <!-- Withdraw Button -->
+      <button onclick="createWithdrawal()" id="withdrawBtn" class="btn-gold w-full py-4 rounded-xl font-bold text-black text-lg transition transform hover:scale-[1.02] active:scale-[0.98]">
+        💸 Withdraw
+      </button>
+
+      <p class="text-center text-white/40 text-sm mt-4">Powered by <a href="https://directpayph.com" target="_blank" class="text-yellow-500 hover:underline">DirectPay</a></p>
+    </div>
+
+    <!-- Recent Transactions -->
+    <div class="mt-8 bg-casino-card rounded-2xl p-6">
+      <h3 class="text-lg font-bold mb-4">Recent Transactions</h3>
+      <div class="overflow-x-auto">
+        <table class="w-full text-sm" id="transactionsTable">
+          <thead>
+            <tr class="text-white/50 border-b border-white/10">
+              <th class="text-left py-3">Date</th>
+              <th class="text-left py-3">Type</th>
+              <th class="text-right py-3">Amount</th>
+              <th class="text-center py-3">Status</th>
+              <th class="text-right py-3">Reference</th>
+            </tr>
+          </thead>
+          <tbody id="transactionsBody">
+            <tr><td colspan="5" class="py-8 text-center text-white/40">No transactions yet</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </main>
+
+  <!-- Settings Modal -->
+  <div id="settingsModal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 hidden">
+    <div class="bg-casino-card rounded-2xl p-6 w-full max-w-md mx-4">
+      <div class="flex items-center justify-between mb-6">
+        <h3 class="text-xl font-bold">⚙️ API Settings</h3>
+        <button onclick="closeSettings()" class="p-2 hover:bg-white/10 rounded-lg">✕</button>
+      </div>
+      <div class="space-y-4">
+        <div>
+          <label class="text-sm text-white/60 mb-1 block">Username</label>
+          <input type="text" id="settingsUsername" placeholder="test_xxxxxxxx"
+            class="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 focus:outline-none focus:border-yellow-500">
+        </div>
+        <div>
+          <label class="text-sm text-white/60 mb-1 block">Password</label>
+          <input type="password" id="settingsPassword" placeholder="••••••••"
+            class="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 focus:outline-none focus:border-yellow-500">
+        </div>
+        <div class="border-t border-white/10 pt-4 mt-4">
+          <p class="text-xs text-white/50 mb-3">For Cash-Out (AES Encryption)</p>
+          <div class="mb-3">
+            <label class="text-sm text-white/60 mb-1 block">Merchant ID (16 chars)</label>
+            <input type="text" id="settingsMerchantId" placeholder="TESTxxxxxxxxxxxx" maxlength="16"
+              class="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 focus:outline-none focus:border-yellow-500 font-mono text-sm">
+          </div>
+          <div>
+            <label class="text-sm text-white/60 mb-1 block">Merchant Key (16 chars)</label>
+            <input type="text" id="settingsMerchantKey" placeholder="KEYxxxxxxxxxxxxx" maxlength="16"
+              class="w-full bg-white/5 border border-white/10 rounded-xl py-3 px-4 focus:outline-none focus:border-yellow-500 font-mono text-sm">
+          </div>
+        </div>
+        <div class="pt-2">
+          <button onclick="saveSettings()" class="btn-gold w-full py-3 rounded-xl font-bold text-black">
+            Save & Connect
+          </button>
+        </div>
+        <p class="text-xs text-white/40 text-center">
+          Get sandbox credentials at <a href="https://sandbox.directpayph.com" target="_blank" class="text-yellow-500 hover:underline">sandbox.directpayph.com</a>
+        </p>
+      </div>
+    </div>
+  </div>
+
+  <!-- Payment Modal -->
+  <div id="paymentModal" class="fixed inset-0 bg-black/80 flex items-center justify-center z-50 hidden">
+    <div class="bg-casino-card rounded-2xl p-6 w-full max-w-md mx-4 text-center">
+      <div class="mb-4">
+        <div class="w-16 h-16 bg-gradient-to-br from-yellow-500 to-orange-500 rounded-full flex items-center justify-center mx-auto text-3xl">
+          💳
+        </div>
+      </div>
+      <h3 class="text-xl font-bold mb-2">Complete Your Deposit</h3>
+      <p class="text-white/60 mb-4">Amount: <span class="text-yellow-500 font-bold" id="paymentAmount">₱0.00</span></p>
+      <p class="text-sm text-white/40 mb-4">Reference: <span id="paymentRef" class="font-mono">-</span></p>
+      
+      <a id="paymentLink" href="#" target="_blank" class="btn-gold block py-4 rounded-xl font-bold text-black text-lg mb-4">
+        🔗 Open Payment Page
+      </a>
+      
+      <button onclick="closePaymentModal()" class="w-full py-3 bg-white/10 rounded-xl font-semibold hover:bg-white/20 transition">
+        Close
+      </button>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div id="toast" class="fixed bottom-4 right-4 bg-casino-card border border-white/10 rounded-xl px-6 py-4 shadow-lg transform translate-y-20 opacity-0 transition-all z-50">
+    <p id="toastMessage" class="font-medium"></p>
+  </div>
+
+  <script>
+    const API_BASE = 'https://sandbox.directpayph.com/api';
+    let bearerToken = localStorage.getItem('dp_token') || '';
+    let transactions = JSON.parse(localStorage.getItem('dp_transactions') || '[]');
+
+    // Initialize
+    document.addEventListener('DOMContentLoaded', () => {
+      loadSettings();
+      renderTransactions();
+      if (!localStorage.getItem('dp_username')) {
+        openSettings();
+      } else {
+        authenticate();
+      }
+    });
+
+    // Tab switching
+    function switchTab(tab) {
+      document.getElementById('panelCashin').classList.toggle('hidden', tab !== 'cashin');
+      document.getElementById('panelCashout').classList.toggle('hidden', tab !== 'cashout');
+      document.getElementById('tabCashin').className = tab === 'cashin' 
+        ? 'flex-1 py-3 px-6 rounded-xl font-semibold transition-all bg-gradient-to-r from-green-500 to-emerald-600 text-white'
+        : 'flex-1 py-3 px-6 rounded-xl font-semibold transition-all bg-casino-card text-white/70 hover:bg-white/10';
+      document.getElementById('tabCashout').className = tab === 'cashout'
+        ? 'flex-1 py-3 px-6 rounded-xl font-semibold transition-all bg-gradient-to-r from-red-500 to-orange-600 text-white'
+        : 'flex-1 py-3 px-6 rounded-xl font-semibold transition-all bg-casino-card text-white/70 hover:bg-white/10';
+    }
+
+    // Quick amount buttons
+    function setAmount(amount) {
+      document.getElementById('cashinAmount').value = amount;
+    }
+
+    // Settings modal
+    function openSettings() {
+      document.getElementById('settingsModal').classList.remove('hidden');
+      document.getElementById('settingsUsername').value = localStorage.getItem('dp_username') || '';
+      document.getElementById('settingsPassword').value = localStorage.getItem('dp_password') || '';
+    }
+
+    function closeSettings() {
+      document.getElementById('settingsModal').classList.add('hidden');
+    }
+
+    function loadSettings() {
+      const username = localStorage.getItem('dp_username');
+      const password = localStorage.getItem('dp_password');
+      const merchantId = localStorage.getItem('dp_merchantId');
+      const merchantKey = localStorage.getItem('dp_merchantKey');
+      if (username) document.getElementById('settingsUsername').value = username;
+      if (password) document.getElementById('settingsPassword').value = password;
+      if (merchantId) document.getElementById('settingsMerchantId').value = merchantId;
+      if (merchantKey) document.getElementById('settingsMerchantKey').value = merchantKey;
+    }
+
+    function saveSettings() {
+      const username = document.getElementById('settingsUsername').value;
+      const password = document.getElementById('settingsPassword').value;
+      const merchantId = document.getElementById('settingsMerchantId').value;
+      const merchantKey = document.getElementById('settingsMerchantKey').value;
+      
+      if (!username || !password) {
+        showToast('Please enter username and password', 'error');
+        return;
+      }
+      
+      localStorage.setItem('dp_username', username);
+      localStorage.setItem('dp_password', password);
+      
+      if (merchantId) localStorage.setItem('dp_merchantId', merchantId);
+      if (merchantKey) localStorage.setItem('dp_merchantKey', merchantKey);
+      
+      closeSettings();
+      authenticate();
+    }
+
+    // Authentication
+    async function authenticate() {
+      try {
+        showToast('Connecting to DirectPay...', 'info');
+        
+        // Get CSRF token
+        const csrfRes = await fetch(`${API_BASE}/csrf_token`);
+        const csrfData = await csrfRes.json();
+        const csrfToken = csrfData.csrf_token;
+
+        // Login
+        const loginRes = await fetch(`${API_BASE}/create/login`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'X-CSRF-TOKEN': csrfToken
+          },
+          body: JSON.stringify({
+            username: localStorage.getItem('dp_username'),
+            password: localStorage.getItem('dp_password')
+          })
+        });
+        const loginData = await loginRes.json();
+
+        if (loginData.data?.token) {
+          bearerToken = loginData.data.token;
+          localStorage.setItem('dp_token', bearerToken);
+          showToast('Connected to DirectPay! ✓', 'success');
+          fetchBalance();
+        } else {
+          showToast('Login failed: ' + (loginData.message || 'Invalid credentials'), 'error');
+          openSettings();
+        }
+      } catch (e) {
+        showToast('Connection error: ' + e.message, 'error');
+      }
+    }
+
+    // Fetch balance
+    async function fetchBalance() {
+      try {
+        const res = await fetch(`${API_BASE}/user/info`, {
+          headers: { 'Authorization': `Bearer ${bearerToken}` }
+        });
+        const data = await res.json();
+        if (data.data?.wallet_funds) {
+          document.getElementById('balanceDisplay').textContent = '₱' + parseFloat(data.data.wallet_funds).toLocaleString('en-PH', {minimumFractionDigits: 2});
+        }
+      } catch (e) {
+        console.error('Balance fetch error:', e);
+      }
+    }
+
+    // Create deposit
+    async function createDeposit() {
+      const amount = parseFloat(document.getElementById('cashinAmount').value);
+      if (amount < 100) {
+        showToast('Minimum deposit is ₱100', 'error');
+        return;
+      }
+
+      if (!bearerToken) {
+        showToast('Please configure API settings first', 'error');
+        openSettings();
+        return;
+      }
+
+      const btn = document.getElementById('depositBtn');
+      btn.disabled = true;
+      btn.innerHTML = '⏳ Processing...';
+
+      try {
+        const res = await fetch(`${API_BASE}/pay_cashin`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${bearerToken}`
+          },
+          body: JSON.stringify({
+            amount: amount,
+            webhook: window.location.origin + '/webhook',
+            redirectUrl: window.location.href,
+            merchantpaymentreferences: 'LUCKY777-' + Date.now()
+          })
+        });
+
+        const data = await res.json();
+
+        if (data.link) {
+          // Add to transactions
+          const tx = {
+            date: new Date().toISOString(),
+            type: 'Deposit',
+            amount: amount,
+            status: 'Pending',
+            reference: data.transactionId
+          };
+          transactions.unshift(tx);
+          localStorage.setItem('dp_transactions', JSON.stringify(transactions));
+          renderTransactions();
+
+          // Show payment modal
+          document.getElementById('paymentAmount').textContent = '₱' + amount.toLocaleString('en-PH', {minimumFractionDigits: 2});
+          document.getElementById('paymentRef').textContent = data.transactionId;
+          document.getElementById('paymentLink').href = data.link;
+          document.getElementById('paymentModal').classList.remove('hidden');
+
+          showToast('Payment created! Opening payment page...', 'success');
+        } else {
+          showToast('Error: ' + (data.message || data.error || 'Unknown error'), 'error');
+        }
+      } catch (e) {
+        showToast('Error: ' + e.message, 'error');
+      }
+
+      btn.disabled = false;
+      btn.innerHTML = '🚀 Deposit Now';
+    }
+
+    // AES-128-CBC Encryption for Payouts
+    async function encryptPayload(payload, merchantId, merchantKey) {
+      // Convert strings to Uint8Array
+      const encoder = new TextEncoder();
+      const keyData = encoder.encode(merchantKey);
+      const ivData = encoder.encode(merchantId);
+      const payloadData = encoder.encode(JSON.stringify(payload));
+      
+      // Import key for AES-CBC
+      const cryptoKey = await crypto.subtle.importKey(
+        'raw',
+        keyData,
+        { name: 'AES-CBC' },
+        false,
+        ['encrypt']
+      );
+      
+      // Encrypt
+      const encrypted = await crypto.subtle.encrypt(
+        { name: 'AES-CBC', iv: ivData },
+        cryptoKey,
+        payloadData
+      );
+      
+      // Convert to base64
+      const base64 = btoa(String.fromCharCode(...new Uint8Array(encrypted)));
+      return base64;
+    }
+
+    // Create withdrawal with AES encryption
+    async function createWithdrawal() {
+      const amount = parseFloat(document.getElementById('cashoutAmount').value);
+      const bankCode = document.getElementById('bankCode').value;
+      const accountNumber = document.getElementById('accountNumber').value;
+      const accountName = document.getElementById('accountName').value;
+
+      if (amount < 100) {
+        showToast('Minimum withdrawal is ₱100', 'error');
+        return;
+      }
+
+      if (!accountNumber || !accountName) {
+        showToast('Please fill in all fields', 'error');
+        return;
+      }
+
+      const merchantId = localStorage.getItem('dp_merchantId');
+      const merchantKey = localStorage.getItem('dp_merchantKey');
+
+      if (!merchantId || !merchantKey) {
+        showToast('Please configure Merchant ID and Key in settings', 'error');
+        openSettings();
+        return;
+      }
+
+      if (!bearerToken) {
+        showToast('Please configure API settings first', 'error');
+        openSettings();
+        return;
+      }
+
+      const btn = document.getElementById('withdrawBtn');
+      btn.disabled = true;
+      btn.innerHTML = '⏳ Processing...';
+
+      try {
+        // Prepare payload - amount MUST be string
+        const payload = {
+          amount: amount.toString(),
+          account_number: accountNumber,
+          name: accountName
+        };
+
+        // Encrypt payload
+        const encryptedData = await encryptPayload(payload, merchantId, merchantKey);
+        const merchantTxId = 'LUCKY777-WD-' + Date.now();
+
+        // Create payout
+        const res = await fetch(`${API_BASE}/create_pay_out`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': `Bearer ${bearerToken}`,
+            'X-DATA': encryptedData,
+            'X-CODE': bankCode,
+            'merchant_payment_transaction_id': merchantTxId
+          },
+          body: JSON.stringify({})
+        });
+
+        const data = await res.json();
+
+        if (data.payoutlink) {
+          // Process payout immediately
+          const processRes = await fetch(data.payoutlink.replace('https://sandbox.directpayph.com', API_BASE.replace('/api', '')), {
+            headers: { 'Authorization': `Bearer ${bearerToken}` }
+          });
+          const processData = await processRes.json();
+
+          // Add to transactions
+          const tx = {
+            date: new Date().toISOString(),
+            type: 'Withdraw',
+            amount: amount,
+            status: processData.status === 'success' ? 'Success' : 'Pending',
+            reference: processData.data?.transaction_id || merchantTxId
+          };
+          transactions.unshift(tx);
+          localStorage.setItem('dp_transactions', JSON.stringify(transactions));
+          renderTransactions();
+
+          showToast('Withdrawal processed successfully! ✓', 'success');
+          fetchBalance();
+        } else {
+          showToast('Error: ' + (data.message || data.error || 'Unknown error'), 'error');
+        }
+      } catch (e) {
+        showToast('Error: ' + e.message, 'error');
+        console.error('Withdrawal error:', e);
+      }
+
+      btn.disabled = false;
+      btn.innerHTML = '💸 Withdraw';
+    }
+
+    // Close payment modal
+    function closePaymentModal() {
+      document.getElementById('paymentModal').classList.add('hidden');
+      fetchBalance();
+    }
+
+    // Render transactions
+    function renderTransactions() {
+      const tbody = document.getElementById('transactionsBody');
+      if (transactions.length === 0) {
+        tbody.innerHTML = '<tr><td colspan="5" class="py-8 text-center text-white/40">No transactions yet</td></tr>';
+        return;
+      }
+
+      tbody.innerHTML = transactions.slice(0, 10).map(tx => `
+        <tr class="border-b border-white/5">
+          <td class="py-3 text-white/60">${new Date(tx.date).toLocaleDateString()}</td>
+          <td class="py-3">
+            <span class="px-2 py-1 rounded text-xs ${tx.type === 'Deposit' ? 'bg-green-500/20 text-green-400' : 'bg-red-500/20 text-red-400'}">
+              ${tx.type}
+            </span>
+          </td>
+          <td class="py-3 text-right font-medium">₱${tx.amount.toLocaleString('en-PH', {minimumFractionDigits: 2})}</td>
+          <td class="py-3 text-center">
+            <span class="px-2 py-1 rounded text-xs ${
+              tx.status === 'Success' ? 'bg-green-500/20 text-green-400' :
+              tx.status === 'Pending' ? 'bg-yellow-500/20 text-yellow-400' :
+              'bg-red-500/20 text-red-400'
+            }">${tx.status}</span>
+          </td>
+          <td class="py-3 text-right font-mono text-xs text-white/50">${tx.reference?.substring(0, 15) || '-'}...</td>
+        </tr>
+      `).join('');
+    }
+
+    // Toast notifications
+    function showToast(message, type = 'info') {
+      const toast = document.getElementById('toast');
+      const toastMsg = document.getElementById('toastMessage');
+      toastMsg.textContent = message;
+      toast.className = 'fixed bottom-4 right-4 rounded-xl px-6 py-4 shadow-lg transition-all z-50 ' + 
+        (type === 'success' ? 'bg-green-500/90' : type === 'error' ? 'bg-red-500/90' : 'bg-casino-card border border-white/10');
+      toast.style.transform = 'translateY(0)';
+      toast.style.opacity = '1';
+      setTimeout(() => {
+        toast.style.transform = 'translateY(20px)';
+        toast.style.opacity = '0';
+      }, 3000);
+    }
+  </script>
+</body>
+</html>
