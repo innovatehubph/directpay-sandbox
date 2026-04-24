@@ -95,6 +95,86 @@ function generateQRPHRaw(amount, transactionId) {
   return `00020101021228760011ph.ppmi.p2m0111${merchantId}0315${shopId}041${transactionId}05030015204601653036085406${amount.toFixed(2)}5802PH5910DirectPay6006Manila62180014ph.allbank.p2m88310012ph.ppmi.qrph0111${merchantId}6304ABCD`;
 }
 
+// V5Pay-style ID generators
+function generateV5Sign() {
+  // V5Pay sign format: 64 char hex string
+  return generateRandomString(64, 'hex');
+}
+
+function generateV5OrderNo() {
+  // V5Pay orderNo format: 13-digit padded number
+  return String(Math.floor(Math.random() * 9999999999999)).padStart(13, '0');
+}
+
+function generateV5TransactionId() {
+  // V5Pay transactionId format: 20-digit number starting with 1110
+  return '1110' + generateRandomString(16, 'numeric');
+}
+
+function generateV5ReferenceNo() {
+  // V5Pay referenceNo format: 13-digit number starting with 9
+  return '9' + generateRandomString(12, 'numeric');
+}
+
+function findTransactionBySign(sign) {
+  return db.transactions.find(t => t.sign === sign);
+}
+
+function findTransactionByOrderNo(orderNo) {
+  return db.transactions.find(t => t.orderNo === orderNo);
+}
+
+function findTransactionByMerchantRef(merchantRef) {
+  return db.transactions.find(t => t.merchantReference === merchantRef);
+}
+
+// V5Pay status codes
+const V5_STATUS = {
+  PENDING: 0,
+  PROCESSING: 1,
+  SUCCESS: 2,
+  FAILED: 3,
+  EXPIRED: 4
+};
+
+function mapStatusToV5(status) {
+  switch (status) {
+    case 'SUCCESS': return V5_STATUS.SUCCESS;
+    case 'FAILED': return V5_STATUS.FAILED;
+    case 'EXPIRED': return V5_STATUS.EXPIRED;
+    case 'PROCESSING': return V5_STATUS.PROCESSING;
+    default: return V5_STATUS.PENDING;
+  }
+}
+
+function buildV5RedirectUrl(tx) {
+  const baseUrl = tx.redirectUrl;
+  const params = new URLSearchParams();
+
+  // V5Pay redirect parameters
+  params.set('status', mapStatusToV5(tx.status).toString());
+  params.set('message', tx.status === 'SUCCESS' ? 'success' : tx.status.toLowerCase());
+  params.set('transactionId', tx.transactionId);
+  params.set('orderNo', tx.orderNo || tx.transactionId);
+  params.set('amount', tx.amount.toFixed(2));
+  params.set('fee', (tx.fee || 0).toFixed(2));
+  params.set('accAmount', (tx.accAmount || tx.amount).toFixed(2));
+  params.set('referenceNo', generateV5ReferenceNo());
+  params.set('productType', tx.productType || 'QRPH_GCASH');
+  params.set('supplierChannel', tx.productType === 'QRPH_GCASH' ? 'GCash' : 'Maya');
+  params.set('sign', tx.sign || '');
+  params.set('successTime', (tx.completedAt || new Date().toISOString()));
+  params.set('currency', 'PHP');
+
+  if (tx.merchantReference) {
+    params.set('merchantReference', tx.merchantReference);
+  }
+
+  // Preserve any existing query params in redirectUrl
+  const hasQuery = baseUrl.includes('?');
+  return baseUrl + (hasQuery ? '&' : '?') + params.toString();
+}
+
 function findCredential(username, password) {
   return db.credentials.find(c => c.username === username && c.password === password);
 }
@@ -154,8 +234,7 @@ async function sendWebhook(webhookUrl, payload) {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
-        'User-Agent': 'DirectPay-Sandbox-Webhook/1.0',
-        'X-DirectPay-Signature': `sha256=${crypto.createHmac('sha256', 'sandbox-secret').update(JSON.stringify(payload)).digest('hex')}`
+        'User-Agent': 'DirectPay-Webhook/1.0'
       },
       body: JSON.stringify(payload),
       signal: AbortSignal.timeout(10000)
@@ -625,7 +704,7 @@ app.get('/dashboard/settings', requireAuth, (req, res) => {
       </div>
     </div>
     
-    <div class="glass rounded-xl p-6">
+    <div class="glass rounded-xl p-6 mb-6">
       <h2 class="text-lg font-semibold mb-4">Test Webhook</h2>
       <p class="text-white/60 text-sm mb-4">Send a test webhook to verify your endpoint</p>
       <div class="flex flex-col lg:flex-row gap-3">
@@ -633,6 +712,22 @@ app.get('/dashboard/settings', requireAuth, (req, res) => {
         <button onclick="testWebhook()" class="btn-primary px-6 py-3 rounded-xl font-semibold">Send Test</button>
       </div>
       <div id="webhookResult" class="mt-4"></div>
+    </div>
+
+    <div class="glass rounded-xl p-6 border-2 border-amber-500/30">
+      <div class="flex items-start gap-3">
+        <span class="text-2xl">🚀</span>
+        <div>
+          <h2 class="text-lg font-semibold mb-2">Ready for Production?</h2>
+          <p class="text-white/60 text-sm mb-3">
+            Once you've completed testing, contact your DirectPay account manager to receive your production credentials.
+            Your integration code will work seamlessly - just update the base URL and credentials.
+          </p>
+          <p class="text-amber-400 text-sm font-medium">
+            📧 Contact: support@directpayph.com
+          </p>
+        </div>
+      </div>
     </div>
     
     <script>
@@ -659,9 +754,159 @@ app.get('/dashboard/settings', requireAuth, (req, res) => {
   res.send(dashboardLayout(user, 'API Settings', content, 'settings'));
 });
 
-// Documentation redirect
+// Documentation page (sandbox-specific)
 app.get('/dashboard/docs', requireAuth, (req, res) => {
-  res.redirect('https://directpayph.com/docs');
+  const user = req.dashboardUser;
+  const content = `
+    <div class="mb-8">
+      <h1 class="text-2xl font-bold">API Documentation</h1>
+      <p class="text-white/60">DirectPay Sandbox API Reference</p>
+    </div>
+
+    <div class="glass rounded-xl p-6 mb-6">
+      <h2 class="text-lg font-semibold mb-4">Base URL</h2>
+      <code class="block bg-white/5 p-4 rounded-lg text-green-400">https://sandbox.directpayph.com/api</code>
+      <p class="text-white/60 text-sm mt-2">All API requests should be made to this base URL.</p>
+    </div>
+
+    <div class="glass rounded-xl p-6 mb-6">
+      <h2 class="text-lg font-semibold mb-4">Authentication</h2>
+      <div class="space-y-4">
+        <div>
+          <h3 class="font-medium text-white/80 mb-2">1. Get CSRF Token</h3>
+          <code class="block bg-white/5 p-3 rounded-lg text-sm">GET /api/csrf_token</code>
+          <p class="text-white/60 text-xs mt-1">Returns csrf_token and sets PHPSESSID cookie</p>
+        </div>
+        <div>
+          <h3 class="font-medium text-white/80 mb-2">2. Login</h3>
+          <code class="block bg-white/5 p-3 rounded-lg text-sm">POST /api/create/login</code>
+          <p class="text-white/60 text-xs mt-1">Headers: X-CSRF-TOKEN, Cookie: PHPSESSID</p>
+          <p class="text-white/60 text-xs">Body: { username, password, email }</p>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass rounded-xl p-6 mb-6">
+      <h2 class="text-lg font-semibold mb-4">Pay-In Endpoints</h2>
+      <div class="space-y-4">
+        <div class="p-4 bg-white/5 rounded-lg">
+          <div class="flex items-center gap-2 mb-2">
+            <span class="px-2 py-1 bg-green-500/20 text-green-400 rounded text-xs font-mono">POST</span>
+            <code class="text-sm">/v5/payin</code>
+          </div>
+          <p class="text-white/60 text-sm">Create a new payment request</p>
+          <details class="mt-2">
+            <summary class="text-primary text-sm cursor-pointer">View Request/Response</summary>
+            <pre class="mt-2 p-3 bg-black/30 rounded text-xs overflow-auto">Request:
+{
+  "productType": "QRPH_GCASH",
+  "amount": 100.00,
+  "redirectUrl": "https://your-site.com/status",
+  "forwardUrl": "https://your-site.com/webhook",
+  "merchantReference": "ORDER-001"
+}
+
+Response:
+{
+  "code": "1000",
+  "message": "success",
+  "sign": "abc123...",
+  "orderNo": "0000000000820",
+  "checkoutUrl": "https://sandbox.directpayph.com/checkout/...",
+  "expiresAt": 1234567890000
+}</pre>
+          </details>
+        </div>
+
+        <div class="p-4 bg-white/5 rounded-lg">
+          <div class="flex items-center gap-2 mb-2">
+            <span class="px-2 py-1 bg-green-500/20 text-green-400 rounded text-xs font-mono">POST</span>
+            <code class="text-sm">/v5/payin/status</code>
+          </div>
+          <p class="text-white/60 text-sm">Check payment status</p>
+          <p class="text-white/60 text-xs mt-1">Body: { sign: "..." } or { orderNo: "..." }</p>
+        </div>
+
+      </div>
+    </div>
+
+    <div class="glass rounded-xl p-6 mb-6">
+      <h2 class="text-lg font-semibold mb-4">Payout Endpoints</h2>
+      <div class="p-4 bg-white/5 rounded-lg">
+        <div class="flex items-center gap-2 mb-2">
+          <span class="px-2 py-1 bg-green-500/20 text-green-400 rounded text-xs font-mono">POST</span>
+          <code class="text-sm">/v5/payout/create</code>
+        </div>
+        <p class="text-white/60 text-sm">Create a payout/disbursement</p>
+        <details class="mt-2">
+          <summary class="text-primary text-sm cursor-pointer">View Request/Response</summary>
+          <pre class="mt-2 p-3 bg-black/30 rounded text-xs overflow-auto">Request:
+{
+  "amount": 500.00,
+  "accountNo": "09171234567",
+  "productType": "GCASH",  // GCASH, PAYMAYA, BANKRT, COINS, GRABPAY
+  "payoutCallbackUrl": "https://your-site.com/payout-webhook"
+}
+
+Response:
+{
+  "code": "1000",
+  "message": "success",
+  "orderNo": "PO1234567890",
+  "transactionId": "11101234567890",
+  "amount": 500.00,
+  "fee": 15.00
+}</pre>
+        </details>
+      </div>
+    </div>
+
+    <div class="glass rounded-xl p-6 mb-6">
+      <h2 class="text-lg font-semibold mb-4">Response Codes</h2>
+      <div class="grid grid-cols-2 gap-4">
+        <div class="p-3 bg-green-500/10 rounded-lg">
+          <code class="text-green-400">1000</code>
+          <span class="text-white/60 text-sm ml-2">Success</span>
+        </div>
+        <div class="p-3 bg-red-500/10 rounded-lg">
+          <code class="text-red-400">1001</code>
+          <span class="text-white/60 text-sm ml-2">Insufficient Balance</span>
+        </div>
+        <div class="p-3 bg-amber-500/10 rounded-lg">
+          <code class="text-amber-400">1002</code>
+          <span class="text-white/60 text-sm ml-2">Invalid Parameters</span>
+        </div>
+        <div class="p-3 bg-red-500/10 rounded-lg">
+          <code class="text-red-400">1003</code>
+          <span class="text-white/60 text-sm ml-2">Unauthorized</span>
+        </div>
+        <div class="p-3 bg-red-500/10 rounded-lg">
+          <code class="text-red-400">1006</code>
+          <span class="text-white/60 text-sm ml-2">Order Not Found</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="glass rounded-xl p-6">
+      <h2 class="text-lg font-semibold mb-4">Webhook Payload</h2>
+      <p class="text-white/60 text-sm mb-3">When payment completes, we send a POST to your forwardUrl:</p>
+      <pre class="p-4 bg-black/30 rounded-lg text-xs overflow-auto">{
+  "orderNo": "0000000000820",
+  "status": "2",
+  "message": "success",
+  "transactionId": "11101191618611347460",
+  "amount": "100.00",
+  "fee": "1.50",
+  "accAmount": "98.50",
+  "productType": "QRPH_GCASH",
+  "referenceNo": "9000400553895",
+  "successTime": "2026-04-24 12:00:00",
+  "currency": "PHP"
+}</pre>
+      <p class="text-white/60 text-xs mt-3">Status values: 0=Pending, 1=Processing, 2=Success, 3=Failed, 4=Expired</p>
+    </div>
+  `;
+  res.send(dashboardLayout(user, 'Documentation', content, 'docs'));
 });
 
 // ============================================================================
@@ -763,7 +1008,7 @@ app.get('/api/cash_in/:cashInId', async (req, res) => {
         </div>
       </div>
       ${tx.redirectUrl ? `
-        <a href="${tx.redirectUrl}?status=${tx.status.toLowerCase()}&transactionId=${tx.transactionId}&amount=${tx.amount}" class="btn btn-primary">
+        <a href="${buildV5RedirectUrl(tx)}" class="btn btn-primary">
           Return to Merchant
         </a>
         <div class="countdown">Redirecting in <span id="countdown">5</span> seconds...</div>
@@ -775,7 +1020,7 @@ app.get('/api/cash_in/:cashInId', async (req, res) => {
             countdown.textContent = count;
             if (count <= 0) {
               clearInterval(timer);
-              window.location.href = '${tx.redirectUrl}?status=${tx.status.toLowerCase()}&transactionId=${tx.transactionId}&amount=${tx.amount}';
+              window.location.href = '${buildV5RedirectUrl(tx)}';
             }
           }, 1000);
         </script>
@@ -786,148 +1031,275 @@ app.get('/api/cash_in/:cashInId', async (req, res) => {
 </html>`);
   }
   
-  // Pending payment page with QR code
+  // Enhanced V5Pay-style payment page
+  const productType = tx.productType || 'QRPH_GCASH';
+  const fee = tx.fee || Math.round(tx.amount * 0.015 * 100) / 100;
+  const accAmount = tx.accAmount || (tx.amount - fee);
+
   res.send(`<!DOCTYPE html>
 <html lang="en">
 <head>
   <meta charset="UTF-8">
-  <title>DirectPay - Pay PHP ${tx.amount.toLocaleString('en-PH', {minimumFractionDigits: 2})}</title>
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Pay ₱${tx.amount.toLocaleString('en-PH', {minimumFractionDigits: 2})} - DirectPay</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1">
   <meta name="robots" content="noindex, nofollow">
   <link rel="icon" type="image/x-icon" href="/favicon.ico">
-  <meta name="theme-color" content="#301a49">
+  <meta name="theme-color" content="#1a1a2e">
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
   <style>
-    *{margin:0;padding:0;box-sizing:border-box;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif}
-    body{background:linear-gradient(180deg,#301a49 0%,#4a1a6b 100%);min-height:100vh}
-    .header{background:#301a49;padding:12px 16px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,0.1)}
-    .header-title{color:white;font-size:18px;font-weight:600;display:flex;align-items:center;gap:8px}
-    .header-title img{width:28px;height:28px;border-radius:6px}
-    .sandbox-badge{background:#fbbf24;color:#78350f;padding:4px 10px;border-radius:12px;font-size:11px;font-weight:600}
-    .container{max-width:420px;margin:0 auto;padding:20px}
-    .card{background:white;border-radius:20px;padding:24px;margin-bottom:16px;box-shadow:0 8px 32px rgba(0,0,0,0.2)}
-    .merchant-info{display:flex;align-items:center;gap:12px;padding-bottom:16px;border-bottom:1px solid #f3f4f6;margin-bottom:16px}
-    .merchant-logo{width:48px;height:48px;object-fit:contain;border-radius:8px}
-    .merchant-name{font-weight:600;color:#111}
-    .merchant-ref{font-size:12px;color:#6b7280}
-    .amount-section{text-align:center;padding:16px 0}
-    .amount-label{font-size:14px;color:#6b7280;margin-bottom:4px}
-    .amount-value{font-size:32px;font-weight:800;color:#111}
-    .qr-section{text-align:center;padding:20px 0;border-top:1px solid #f3f4f6}
-    .qr-title{color:#374151;font-size:14px;margin-bottom:16px;font-weight:500}
-    .qr-container{background:white;border-radius:16px;padding:16px;display:inline-block;box-shadow:0 4px 12px rgba(0,0,0,0.08);border:1px solid #e5e7eb}
-    .qr-code{width:200px;height:200px;display:block}
-    .qr-label{margin-top:12px;padding:8px 16px;background:#f0fdf4;border-radius:8px;display:inline-block}
-    .qr-label-text{color:#059669;font-size:12px;font-weight:600}
-    .timer{text-align:center;margin:16px 0;padding:12px;background:#fef3c7;border-radius:12px}
-    .timer-text{color:#92400e;font-size:13px}
-    .timer-value{font-weight:700}
-    .divider{display:flex;align-items:center;margin:20px 0;color:#9ca3af;font-size:12px}
-    .divider::before,.divider::after{content:'';flex:1;height:1px;background:#e5e7eb}
-    .divider span{padding:0 12px}
-    .sandbox-section{padding:16px;background:#f8fafc;border-radius:12px;border:2px dashed #e2e8f0}
-    .sandbox-title{color:#64748b;font-size:13px;margin-bottom:12px;text-align:center;font-weight:500}
-    .btn{display:block;width:100%;padding:14px;border:none;border-radius:12px;font-size:15px;font-weight:600;cursor:pointer;margin-bottom:10px;transition:all 0.2s}
-    .btn:active{transform:scale(0.98)}
-    .btn:disabled{opacity:0.6;cursor:not-allowed}
-    .btn-success{background:linear-gradient(135deg,#059669,#047857);color:white;box-shadow:0 4px 12px rgba(5,150,105,0.3)}
-    .btn-success:hover{box-shadow:0 6px 16px rgba(5,150,105,0.4)}
-    .btn-danger{background:linear-gradient(135deg,#dc2626,#b91c1c);color:white;box-shadow:0 4px 12px rgba(220,38,38,0.3)}
-    .btn-danger:hover{box-shadow:0 6px 16px rgba(220,38,38,0.4)}
-    .footer{text-align:center;padding:16px;color:rgba(255,255,255,0.6);font-size:12px}
-    .footer a{color:rgba(255,255,255,0.8)}
-    .loading{display:none;align-items:center;justify-content:center;gap:8px;padding:20px}
-    .spinner{width:24px;height:24px;border:3px solid #e5e7eb;border-top-color:#8b5cf6;border-radius:50%;animation:spin 1s linear infinite}
+    *{margin:0;padding:0;box-sizing:border-box}
+    body{font-family:'Inter',system-ui,-apple-system,sans-serif;background:linear-gradient(135deg,#1a1a2e 0%,#16213e 50%,#0f3460 100%);min-height:100vh;color:#fff}
+
+    /* Header */
+    .header{background:rgba(26,26,46,0.95);backdrop-filter:blur(10px);padding:14px 20px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid rgba(255,255,255,0.1);position:sticky;top:0;z-index:100}
+    .header-brand{display:flex;align-items:center;gap:10px}
+    .header-brand img{width:32px;height:32px;border-radius:8px}
+    .header-brand span{font-size:18px;font-weight:700;background:linear-gradient(135deg,#667eea,#764ba2);-webkit-background-clip:text;-webkit-text-fill-color:transparent}
+    .sandbox-badge{background:linear-gradient(135deg,#f59e0b,#d97706);color:#fff;padding:5px 12px;border-radius:20px;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:0.5px;box-shadow:0 2px 8px rgba(245,158,11,0.3)}
+
+    /* Main Container */
+    .container{max-width:440px;margin:0 auto;padding:24px 16px 40px}
+
+    /* Payment Card */
+    .payment-card{background:linear-gradient(145deg,#ffffff,#f8fafc);border-radius:24px;overflow:hidden;box-shadow:0 20px 60px rgba(0,0,0,0.3)}
+
+    /* Merchant Header */
+    .merchant-header{background:linear-gradient(135deg,#667eea 0%,#764ba2 100%);padding:20px;text-align:center}
+    .merchant-logo{width:56px;height:56px;background:white;border-radius:16px;padding:8px;margin:0 auto 12px;box-shadow:0 4px 16px rgba(0,0,0,0.15)}
+    .merchant-logo img{width:100%;height:100%;object-fit:contain}
+    .merchant-name{color:white;font-size:16px;font-weight:600;margin-bottom:4px}
+    .merchant-ref{color:rgba(255,255,255,0.8);font-size:12px;font-family:monospace}
+
+    /* Amount Section */
+    .amount-section{padding:28px 24px;text-align:center;background:white}
+    .amount-label{font-size:13px;color:#64748b;margin-bottom:8px;text-transform:uppercase;letter-spacing:1px;font-weight:500}
+    .amount-value{font-size:42px;font-weight:800;color:#1e293b;letter-spacing:-1px}
+    .amount-currency{font-size:24px;font-weight:600;color:#64748b;margin-right:4px}
+    .fee-info{display:flex;justify-content:center;gap:16px;margin-top:12px;padding-top:12px;border-top:1px dashed #e2e8f0}
+    .fee-item{text-align:center}
+    .fee-label{font-size:11px;color:#94a3b8;text-transform:uppercase;letter-spacing:0.5px}
+    .fee-value{font-size:14px;font-weight:600;color:#475569}
+
+    /* QR Section */
+    .qr-section{padding:24px;background:#f8fafc}
+    .qr-tabs{display:flex;gap:8px;margin-bottom:20px}
+    .qr-tab{flex:1;padding:10px;border:none;border-radius:10px;font-size:13px;font-weight:600;cursor:pointer;transition:all 0.2s}
+    .qr-tab.active{background:linear-gradient(135deg,#667eea,#764ba2);color:white;box-shadow:0 4px 12px rgba(102,126,234,0.3)}
+    .qr-tab:not(.active){background:#e2e8f0;color:#64748b}
+    .qr-content{text-align:center}
+    .qr-wrapper{background:white;border-radius:20px;padding:20px;display:inline-block;box-shadow:0 4px 20px rgba(0,0,0,0.08)}
+    .qr-code{width:200px;height:200px;display:block;border-radius:8px}
+    .qr-hint{margin-top:16px;font-size:13px;color:#64748b}
+    .qr-hint strong{color:#1e293b}
+
+    /* Supported Apps */
+    .supported-apps{display:flex;justify-content:center;gap:12px;margin-top:16px;flex-wrap:wrap}
+    .app-badge{display:flex;align-items:center;gap:6px;padding:6px 12px;background:white;border-radius:20px;font-size:12px;font-weight:500;color:#475569;box-shadow:0 2px 8px rgba(0,0,0,0.06)}
+    .app-badge img{width:20px;height:20px;border-radius:4px}
+
+    /* Timer */
+    .timer{margin:20px 24px;padding:14px;background:linear-gradient(135deg,#fef3c7,#fde68a);border-radius:12px;text-align:center}
+    .timer-content{display:flex;align-items:center;justify-content:center;gap:8px}
+    .timer-icon{font-size:18px}
+    .timer-text{font-size:13px;color:#92400e}
+    .timer-value{font-weight:700;font-size:16px;color:#78350f;font-family:monospace}
+    .timer.warning{background:linear-gradient(135deg,#fee2e2,#fecaca)}
+    .timer.warning .timer-text,.timer.warning .timer-value{color:#991b1b}
+
+    /* Product Type Badge */
+    .product-badge{display:inline-flex;align-items:center;gap:6px;padding:8px 16px;background:linear-gradient(135deg,#ecfdf5,#d1fae5);border-radius:20px;margin:16px 24px;font-size:12px;font-weight:600;color:#059669}
+
+    /* Sandbox Controls */
+    .sandbox-controls{padding:20px 24px;background:white;border-top:2px dashed #e2e8f0}
+    .sandbox-header{display:flex;align-items:center;gap:8px;margin-bottom:16px;justify-content:center}
+    .sandbox-header span{font-size:13px;color:#64748b;font-weight:500}
+    .btn-group{display:flex;gap:10px}
+    .btn{flex:1;padding:14px 20px;border:none;border-radius:12px;font-size:14px;font-weight:600;cursor:pointer;transition:all 0.2s;display:flex;align-items:center;justify-content:center;gap:8px}
+    .btn:active{transform:scale(0.97)}
+    .btn-success{background:linear-gradient(135deg,#10b981,#059669);color:white;box-shadow:0 4px 14px rgba(16,185,129,0.35)}
+    .btn-success:hover{box-shadow:0 6px 20px rgba(16,185,129,0.45);transform:translateY(-1px)}
+    .btn-cancel{background:linear-gradient(135deg,#f1f5f9,#e2e8f0);color:#64748b}
+    .btn-cancel:hover{background:linear-gradient(135deg,#e2e8f0,#cbd5e1)}
+
+    /* Loading State */
+    .loading-overlay{display:none;position:fixed;inset:0;background:rgba(26,26,46,0.9);z-index:200;align-items:center;justify-content:center;flex-direction:column;gap:20px}
+    .loading-overlay.active{display:flex}
+    .spinner{width:48px;height:48px;border:4px solid rgba(255,255,255,0.2);border-top-color:#667eea;border-radius:50%;animation:spin 1s linear infinite}
+    .loading-text{color:white;font-size:16px;font-weight:500}
     @keyframes spin{to{transform:rotate(360deg)}}
+
+    /* Footer */
+    .footer{text-align:center;padding:20px;color:rgba(255,255,255,0.5);font-size:12px}
+    .footer a{color:rgba(255,255,255,0.7);text-decoration:none}
+    .security-badges{display:flex;justify-content:center;gap:16px;margin-top:12px}
+    .security-badge{display:flex;align-items:center;gap:4px;font-size:11px;color:rgba(255,255,255,0.6)}
+
+    /* Animations */
+    @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.5}}
+    .pulse{animation:pulse 2s ease-in-out infinite}
+    @keyframes slideUp{from{opacity:0;transform:translateY(20px)}to{opacity:1;transform:translateY(0)}}
+    .slide-up{animation:slideUp 0.5s ease-out}
   </style>
 </head>
 <body>
   <div class="header">
-    <span class="header-title">
+    <div class="header-brand">
       <img src="/logo.png" alt="DirectPay">
-      DirectPay
-    </span>
-    <span class="sandbox-badge">🧪 SANDBOX</span>
+      <span>DirectPay</span>
+    </div>
+    <div class="sandbox-badge">🧪 Sandbox</div>
   </div>
-  
-  <div class="container">
-    <div class="card">
-      <div class="merchant-info">
-        <img src="/logo.png" alt="DirectPay" class="merchant-logo" style="width:48px;height:48px;object-fit:contain;background:transparent;border-radius:8px;">
-        <div>
-          <div class="merchant-name">DirectPay Sandbox</div>
-          <div class="merchant-ref">Ref: ${tx.transactionId}</div>
+
+  <div class="container slide-up">
+    <div class="payment-card">
+      <div class="merchant-header">
+        <div class="merchant-logo">
+          <img src="/logo.png" alt="DirectPay">
         </div>
+        <div class="merchant-name">DirectPay Payment</div>
+        <div class="merchant-ref">Order: ${tx.orderNo || tx.transactionId}</div>
       </div>
-      
+
       <div class="amount-section">
-        <div class="amount-label">Amount to Pay</div>
-        <div class="amount-value">₱${tx.amount.toLocaleString('en-PH', {minimumFractionDigits: 2})}</div>
+        <div class="amount-label">Total Amount</div>
+        <div class="amount-value">
+          <span class="amount-currency">₱</span>${tx.amount.toLocaleString('en-PH', {minimumFractionDigits: 2})}
+        </div>
+        <div class="fee-info">
+          <div class="fee-item">
+            <div class="fee-label">Fee</div>
+            <div class="fee-value">₱${fee.toFixed(2)}</div>
+          </div>
+          <div class="fee-item">
+            <div class="fee-label">You Receive</div>
+            <div class="fee-value">₱${accAmount.toFixed(2)}</div>
+          </div>
+        </div>
       </div>
-      
+
+      <div style="text-align:center">
+        <div class="product-badge">
+          📱 ${productType === 'QRPH_GCASH' ? 'GCash QR Payment' : productType === 'INSTAPAY_QR' ? 'InstaPay QR' : productType}
+        </div>
+      </div>
+
       <div class="qr-section">
-        <div class="qr-title">Scan with any QRPH-enabled app</div>
-        <div class="qr-container">
-          ${qrCodeDataUrl ? `<img src="${qrCodeDataUrl}" alt="QR Code" class="qr-code">` : '<div class="qr-code" style="display:flex;align-items:center;justify-content:center;background:#f3f4f6;border-radius:8px"><span style="color:#9ca3af">QR Code</span></div>'}
+        <div class="qr-tabs">
+          <button class="qr-tab active" onclick="showTab('qr')">📱 Scan QR</button>
+          <button class="qr-tab" onclick="showTab('copy')">📋 Copy Code</button>
         </div>
-        <div class="qr-label">
-          <span class="qr-label-text">📱 GCash • Maya • BPI • BDO • UnionBank</span>
+        <div class="qr-content" id="qr-tab">
+          <div class="qr-wrapper">
+            ${qrCodeDataUrl ? `<img src="${qrCodeDataUrl}" alt="QR Code" class="qr-code">` : '<div class="qr-code" style="display:flex;align-items:center;justify-content:center;background:#f3f4f6"><span style="color:#9ca3af">QR Code</span></div>'}
+          </div>
+          <div class="qr-hint">
+            Scan with <strong>GCash</strong>, <strong>Maya</strong>, or any QRPH app
+          </div>
+        </div>
+        <div class="qr-content" id="copy-tab" style="display:none">
+          <div style="background:white;border-radius:12px;padding:16px;margin-bottom:12px">
+            <div style="font-size:11px;color:#64748b;margin-bottom:8px">QRPH EMVCo Data</div>
+            <code style="font-size:10px;word-break:break-all;color:#334155;display:block;max-height:100px;overflow:auto">${tx.qrphRaw || 'N/A'}</code>
+          </div>
+          <button class="btn btn-success" style="width:100%" onclick="copyQR()">📋 Copy QR Data</button>
+        </div>
+        <div class="supported-apps">
+          <span class="app-badge">💚 GCash</span>
+          <span class="app-badge">💜 Maya</span>
+          <span class="app-badge">🏦 BPI</span>
+          <span class="app-badge">🏦 BDO</span>
+          <span class="app-badge">🏦 UnionBank</span>
         </div>
       </div>
-      
-      <div class="timer">
-        <span class="timer-text">⏱️ Payment expires in <span class="timer-value" id="timer">15:00</span></span>
+
+      <div class="timer" id="timer-container">
+        <div class="timer-content">
+          <span class="timer-icon">⏱️</span>
+          <span class="timer-text">Payment expires in</span>
+          <span class="timer-value" id="timer">15:00</span>
+        </div>
       </div>
-      
-      <div class="divider"><span>SANDBOX MODE</span></div>
-      
-      <div class="sandbox-section" id="sandbox-buttons">
-        <div class="sandbox-title">🧪 Simulate Payment Result</div>
-        <button class="btn btn-success" onclick="simulate('complete')" id="successBtn">
-          ✓ Pay Now (Simulate Success)
-        </button>
-        <button class="btn btn-danger" onclick="simulate('fail')" id="failBtn">
-          ✗ Cancel (Simulate Failure)
-        </button>
-      </div>
-      
-      <div class="loading" id="loading">
-        <div class="spinner"></div>
-        <span style="color:#6b7280">Processing payment...</span>
+
+      <div class="sandbox-controls">
+        <div class="sandbox-header">
+          <span>🧪 Sandbox Mode - Simulate Payment</span>
+        </div>
+        <div class="btn-group">
+          <button class="btn btn-success" onclick="simulate('complete')">
+            ✓ Pay Now
+          </button>
+          <button class="btn btn-cancel" onclick="simulate('fail')">
+            ✗ Cancel
+          </button>
+        </div>
       </div>
     </div>
-    
+
     <div class="footer">
-      Secured by <a href="https://directpayph.com">DirectPay</a> • ${tx.webhookUrl ? '✓ Webhook enabled' : ''}
+      <div>Secured by <a href="https://sandbox.directpayph.com">DirectPay</a></div>
+      <div class="security-badges">
+        <span class="security-badge">🔒 256-bit SSL</span>
+        <span class="security-badge">✓ PCI DSS</span>
+        ${tx.webhookUrl ? '<span class="security-badge">📡 Webhook Active</span>' : ''}
+      </div>
     </div>
   </div>
-  
+
+  <div class="loading-overlay" id="loading">
+    <div class="spinner"></div>
+    <div class="loading-text">Processing payment...</div>
+  </div>
+
   <script>
+    // Tab switching
+    function showTab(tab) {
+      document.querySelectorAll('.qr-tab').forEach(t => t.classList.remove('active'));
+      document.querySelectorAll('.qr-content').forEach(c => c.style.display = 'none');
+      event.target.classList.add('active');
+      document.getElementById(tab + '-tab').style.display = 'block';
+    }
+
+    // Copy QR data
+    function copyQR() {
+      navigator.clipboard.writeText('${tx.qrphRaw || ''}');
+      alert('QR data copied to clipboard!');
+    }
+
     // Timer countdown (15 minutes)
     let timeLeft = 15 * 60;
     const timerEl = document.getElementById('timer');
+    const timerContainer = document.getElementById('timer-container');
     const timerInterval = setInterval(() => {
       timeLeft--;
       const mins = Math.floor(timeLeft / 60);
       const secs = timeLeft % 60;
       timerEl.textContent = mins + ':' + (secs < 10 ? '0' : '') + secs;
+
+      // Warning state when < 2 minutes
+      if (timeLeft < 120) {
+        timerContainer.classList.add('warning');
+      }
+
       if (timeLeft <= 0) {
         clearInterval(timerInterval);
         simulate('fail');
       }
     }, 1000);
-    
+
+    // Simulate payment
     async function simulate(action) {
-      document.getElementById('sandbox-buttons').style.display = 'none';
-      document.getElementById('loading').style.display = 'flex';
-      
+      document.getElementById('loading').classList.add('active');
+
       try {
         const res = await fetch('/sandbox/simulate/' + action + '/${tx.transactionId}', { method: 'POST' });
         const data = await res.json();
-        // Redirect to result page
+        // Small delay for UX
+        await new Promise(r => setTimeout(r, 1500));
         window.location.reload();
       } catch(e) {
         alert('Error: ' + e.message);
-        window.location.reload();
+        document.getElementById('loading').classList.remove('active');
       }
     }
   </script>
@@ -973,26 +1345,43 @@ app.get('/sandbox/transactions', (req, res) => {
 app.post('/sandbox/simulate/complete/:transactionId', async (req, res) => {
   const txIndex = db.transactions.findIndex(t => t.transactionId === req.params.transactionId);
   if (txIndex === -1) return res.status(404).json({ error: 'Transaction not found' });
-  
+
   const tx = db.transactions[txIndex];
   if (tx.status !== 'PENDING') return res.status(400).json({ error: `Already ${tx.status}` });
-  
+
+  const completedAt = new Date().toISOString();
   db.transactions[txIndex].status = 'SUCCESS';
-  db.transactions[txIndex].completedAt = new Date().toISOString();
-  
+  db.transactions[txIndex].completedAt = completedAt;
+
   if (tx.type === 'cashin') {
     const credIndex = db.credentials.findIndex(c => c.id === tx.credentialId);
     if (credIndex !== -1) db.credentials[credIndex].walletBalance += tx.amount;
   }
   saveDB(db);
-  
+
   if (tx.webhookUrl) {
-    const payload = { transactionId: tx.transactionId, transaction_id: tx.transactionId, status: 'success', transaction_status: 'SUCCESS', amount: tx.amount.toString(), total_amount: tx.amount, reference: tx.transactionId, reference_number: tx.transactionId, merchantpaymentreferences: tx.merchantReference };
+    // V5Pay webhook format
+    const payload = {
+      orderNo: tx.orderNo || tx.transactionId,
+      status: '2',
+      message: 'success',
+      transactionId: tx.transactionId,
+      amount: tx.amount.toString(),
+      fee: (tx.fee || 0).toString(),
+      accAmount: (tx.accAmount || tx.amount).toString(),
+      productType: tx.productType || 'QRPH_GCASH',
+      supplierChannel: tx.productType === 'QRPH_GCASH' ? 'GCash' : 'Maya',
+      sign: tx.sign || '',
+      referenceNo: generateV5ReferenceNo(),
+      successTime: completedAt.replace('T', ' ').substring(0, 19),
+      currency: 'PHP',
+      merchantReference: tx.merchantReference || ''
+    };
     const result = await sendWebhook(tx.webhookUrl, payload);
     db.webhookLogs.push({ id: uuidv4(), transactionId: tx.id, webhookUrl: tx.webhookUrl, payload: JSON.stringify(payload), responseStatus: result.status, responseBody: result.body, sentAt: new Date().toISOString() });
     saveDB(db);
   }
-  
+
   res.json({ success: true, transaction_status: 'SUCCESS' });
 });
 
@@ -1025,8 +1414,15 @@ app.get('/sandbox/webhooks', (req, res) => {
 });
 
 // ============================================================================
-// PRODUCTION-MIRROR API ENDPOINTS
+// LEGACY API ENDPOINTS (Deprecated - Use /v5/* endpoints instead)
 // ============================================================================
+
+// Deprecation middleware for old endpoints
+const deprecationWarning = (newEndpoint) => (req, res, next) => {
+  res.setHeader('X-Deprecation-Warning', `This endpoint is deprecated. Use ${newEndpoint} instead.`);
+  res.setHeader('X-Deprecation-Date', '2026-06-01');
+  next();
+};
 
 app.get('/api/csrf_token', (req, res) => {
   const csrfToken = generateRandomString(64, 'hex');
@@ -1053,22 +1449,50 @@ app.post('/api/create/login', (req, res) => {
   res.json({ status: 'success', message: 'Logged in successfully.', data: { username: credential.username, token } });
 });
 
-app.post('/api/pay_cashin', (req, res) => {
+app.post('/api/pay_cashin', deprecationWarning('POST /v5/payin'), (req, res) => {
   const session = validateToken(req);
   if (!session) return res.status(401).json({ error: '401 Unauthorized - Invalid or Expired Token' });
-  
+
   const { amount, webhook, redirectUrl, merchantpaymentreferences } = req.body;
   if (!amount || parseFloat(amount) < 100) return res.json({ status: 'error', message: 'Invalid response from API.' });
   if (!webhook || !redirectUrl) return res.json({ error: 'Required fields are missing.' });
-  
+
   const transactionId = generateTransactionId('AQ');
   const cashInId = generateCashInId();
   const parsedAmount = parseFloat(amount);
-  
-  db.transactions.push({ id: uuidv4(), credentialId: session.credentialId, type: 'cashin', transactionId, cashInId, amount: parsedAmount, status: 'PENDING', webhookUrl: webhook, redirectUrl, merchantReference: merchantpaymentreferences || '', qrphRaw: generateQRPHRaw(parsedAmount, transactionId), createdAt: new Date().toISOString() });
+  const sign = generateV5Sign();
+  const orderNo = generateV5OrderNo();
+
+  db.transactions.push({
+    id: uuidv4(),
+    credentialId: session.credentialId,
+    type: 'cashin',
+    transactionId,
+    cashInId,
+    sign,
+    orderNo,
+    amount: parsedAmount,
+    fee: Math.round(parsedAmount * 0.015 * 100) / 100,
+    accAmount: parsedAmount - Math.round(parsedAmount * 0.015 * 100) / 100,
+    productType: 'QRPH_GCASH',
+    status: 'PENDING',
+    webhookUrl: webhook,
+    redirectUrl,
+    merchantReference: merchantpaymentreferences || '',
+    qrphRaw: generateQRPHRaw(parsedAmount, transactionId),
+    createdAt: new Date().toISOString()
+  });
   saveDB(db);
-  
-  res.json({ status: 'success', link: `https://sandbox.directpayph.com/api/cash_in/${cashInId}`, transactionId, qrphraw: generateQRPHRaw(parsedAmount, transactionId), redirectionurl: redirectUrl });
+
+  res.json({
+    status: 'success',
+    deprecated: true,
+    deprecation_notice: 'This endpoint is deprecated. Please migrate to POST /v5/payin',
+    link: `https://sandbox.directpayph.com/api/cash_in/${cashInId}`,
+    transactionId,
+    qrphraw: generateQRPHRaw(parsedAmount, transactionId),
+    redirectionurl: redirectUrl
+  });
 });
 
 app.get('/api/cashin_transactions_status/:transactionId', (req, res) => {
@@ -1081,14 +1505,14 @@ app.get('/api/cashin_transactions_status/:transactionId', (req, res) => {
   res.json({ success: true, reference_number: tx.transactionId, total_amount: tx.amount, transaction_status: tx.status });
 });
 
-app.post('/api/create_pay_out', (req, res) => {
+app.post('/api/create_pay_out', deprecationWarning('POST /v5/payout/create'), (req, res) => {
   const session = validateToken(req);
   if (!session) return res.status(401).json({ error: '401 Unauthorized - Invalid or Expired Token' });
-  
+
   const xData = req.headers['x-data'], xCode = req.headers['x-code'];
   const merchantTxId = req.headers['merchant_payment_transaction_id'];
   if (!xData || !xCode) return res.json({ error: 'Missing API key' });
-  
+
   let payload;
   try {
     const key = Buffer.from(session.merchantKey, 'utf8');
@@ -1096,21 +1520,42 @@ app.post('/api/create_pay_out', (req, res) => {
     const decipher = crypto.createDecipheriv('aes-128-cbc', key, iv);
     payload = JSON.parse(decipher.update(xData, 'base64', 'utf8') + decipher.final('utf8'));
   } catch { return res.json({ error: 'JSON decode error: Syntax error' }); }
-  
+
   const amount = parseFloat(payload.amount);
   const credential = findCredentialById(session.credentialId);
   if (!credential || credential.walletBalance < amount) return res.json({ status: 'error', message: 'Insufficient balance.', data: [] });
-  
+
   const transactionId = generateTransactionId('AI');
   const payoutHash = generateRandomString(32, 'hex');
-  
-  db.transactions.push({ id: uuidv4(), credentialId: session.credentialId, type: 'payout', transactionId, amount, status: 'PENDING', bankCode: xCode, accountNumber: payload.account_number, accountName: payload.name, merchantReference: merchantTxId || '', payoutHash, createdAt: new Date().toISOString() });
-  
+
+  db.transactions.push({
+    id: uuidv4(),
+    credentialId: session.credentialId,
+    type: 'payout',
+    transactionId,
+    orderNo: 'PO' + generateRandomString(10, 'numeric'),
+    sign: generateV5Sign(),
+    amount,
+    fee: 15,
+    status: 'PENDING',
+    bankCode: xCode,
+    accountNumber: payload.account_number,
+    accountName: payload.name,
+    merchantReference: merchantTxId || '',
+    payoutHash,
+    createdAt: new Date().toISOString()
+  });
+
   const credIndex = db.credentials.findIndex(c => c.id === session.credentialId);
   if (credIndex !== -1) db.credentials[credIndex].walletBalance -= amount;
   saveDB(db);
-  
-  res.json({ status: 'successful', payoutlink: `https://sandbox.directpayph.com/api/payout/${payoutHash}` });
+
+  res.json({
+    status: 'successful',
+    deprecated: true,
+    deprecation_notice: 'This endpoint is deprecated. Please migrate to POST /v5/payout/create',
+    payoutlink: `https://sandbox.directpayph.com/api/payout/${payoutHash}`
+  });
 });
 
 app.get('/api/payout/:hash', (req, res) => {
@@ -1153,8 +1598,389 @@ app.get('/api/user/balance', (req, res) => {
   res.json({ status: 'success', balance: findCredentialById(session.credentialId).walletBalance.toFixed(2) });
 });
 
-app.get('/health', (req, res) => res.json({ status: 'ok', service: 'directpay-sandbox', version: '1.0.0' }));
+// ============================================================================
+// V5PAY API ENDPOINTS (New Standard)
+// ============================================================================
 
-app.listen(PORT, () => console.log(`🧪 DirectPay Sandbox running at http://localhost:${PORT}`));
+// V5 Pay-In: Create payment
+app.post('/v5/payin', (req, res) => {
+  const session = validateToken(req);
+  if (!session) return res.status(401).json({ code: '1003', message: 'Unauthorized' });
+
+  const { productType, amount, redirectUrl, forwardUrl, merchantReference } = req.body;
+
+  // Validate required fields
+  if (!amount || parseFloat(amount) < 100) {
+    return res.json({ code: '1002', message: 'Invalid amount. Minimum is 100 PHP.' });
+  }
+  if (!redirectUrl) {
+    return res.json({ code: '1002', message: 'redirectUrl is required' });
+  }
+
+  const parsedAmount = parseFloat(amount);
+  const sign = generateV5Sign();
+  const orderNo = generateV5OrderNo();
+  const v5TransactionId = generateV5TransactionId();
+  const cashInId = generateCashInId();
+  const fee = Math.round(parsedAmount * 0.015 * 100) / 100; // 1.5% fee
+  const accAmount = parsedAmount - fee;
+  const expiresAt = Date.now() + 15 * 60 * 1000; // 15 minutes
+
+  const tx = {
+    id: uuidv4(),
+    credentialId: session.credentialId,
+    type: 'cashin',
+    transactionId: v5TransactionId,
+    cashInId,
+    sign,
+    orderNo,
+    amount: parsedAmount,
+    fee,
+    accAmount,
+    productType: productType || 'QRPH_GCASH',
+    status: 'PENDING',
+    webhookUrl: forwardUrl || '',
+    redirectUrl,
+    merchantReference: merchantReference || '',
+    qrphRaw: generateQRPHRaw(parsedAmount, v5TransactionId),
+    expiresAt: new Date(expiresAt).toISOString(),
+    createdAt: new Date().toISOString()
+  };
+
+  db.transactions.push(tx);
+  saveDB(db);
+
+  res.json({
+    code: '1000',
+    message: 'success',
+    sign,
+    orderNo,
+    transactionId: v5TransactionId,
+    checkoutUrl: `https://sandbox.directpayph.com/checkout/${cashInId}`,
+    qrphraw: tx.qrphRaw,
+    expiresAt
+  });
+});
+
+// V5 Pay-In: Check status by sign
+app.post('/v5/payin/status', (req, res) => {
+  const session = validateToken(req);
+  if (!session) return res.status(401).json({ code: '1003', message: 'Unauthorized' });
+
+  const { sign, orderNo } = req.body;
+
+  let tx = null;
+  if (sign) {
+    tx = findTransactionBySign(sign);
+  } else if (orderNo) {
+    tx = findTransactionByOrderNo(orderNo);
+  }
+
+  if (!tx) {
+    return res.json({
+      code: '1006',
+      message: 'order not exist',
+      sign: sign || orderNo || ''
+    });
+  }
+
+  res.json({
+    code: '1000',
+    message: tx.status === 'SUCCESS' ? 'success' : tx.status.toLowerCase(),
+    sign: tx.sign,
+    orderNo: tx.orderNo,
+    transactionId: tx.transactionId,
+    status: mapStatusToV5(tx.status),
+    amount: tx.amount,
+    fee: tx.fee || 0,
+    accAmount: tx.accAmount || tx.amount,
+    productType: tx.productType || 'QRPH_GCASH',
+    merchantReference: tx.merchantReference,
+    createdAt: tx.createdAt,
+    updatedAt: tx.completedAt || tx.createdAt
+  });
+});
+
+// V5 Pay-In: Query by merchantReference
+app.post('/v5/payin/query', (req, res) => {
+  const session = validateToken(req);
+  if (!session) return res.status(401).json({ code: '1003', message: 'Unauthorized' });
+
+  const { merchantReference } = req.body;
+
+  if (!merchantReference) {
+    return res.json({ code: '1002', message: 'merchantReference is required' });
+  }
+
+  const tx = findTransactionByMerchantRef(merchantReference);
+
+  if (!tx) {
+    return res.json({ code: '1006', message: 'order not exist' });
+  }
+
+  res.json({
+    code: '1000',
+    message: tx.status === 'SUCCESS' ? 'success' : tx.status.toLowerCase(),
+    sign: tx.sign,
+    orderNo: tx.orderNo,
+    transactionId: tx.transactionId,
+    status: mapStatusToV5(tx.status),
+    amount: tx.amount,
+    merchantReference: tx.merchantReference
+  });
+});
+
+// V5 Pay-In: List transactions
+app.post('/v5/payin/list', (req, res) => {
+  const session = validateToken(req);
+  if (!session) return res.status(401).json({ code: '1003', message: 'Unauthorized' });
+
+  const { page = 1, limit = 50 } = req.body;
+  const userTxs = db.transactions
+    .filter(t => t.credentialId === session.credentialId && t.type === 'cashin')
+    .reverse();
+
+  const startIdx = (page - 1) * limit;
+  const items = userTxs.slice(startIdx, startIdx + limit);
+
+  res.json({
+    code: '1000',
+    message: 'success',
+    data: items.map(tx => ({
+      orderNo: tx.orderNo || tx.transactionId,
+      sign: tx.sign || '',
+      transactionId: tx.transactionId,
+      status: mapStatusToV5(tx.status),
+      statusMessage: tx.status.toLowerCase(),
+      productType: tx.productType || 'QRPH_GCASH',
+      amount: tx.amount,
+      fee: tx.fee || 0,
+      accAmount: tx.accAmount || tx.amount,
+      merchantReference: tx.merchantReference || '',
+      createdAt: tx.createdAt,
+      updatedAt: tx.completedAt || tx.createdAt
+    })),
+    total: userTxs.length,
+    page,
+    limit
+  });
+});
+
+// V5 Payout: Create payout (plain JSON, no encryption)
+app.post('/v5/payout/create', (req, res) => {
+  const session = validateToken(req);
+  if (!session) return res.status(401).json({ code: '1003', message: 'Unauthorized' });
+
+  const { amount, accountNo, productType, payoutCallbackUrl } = req.body;
+
+  if (!amount || parseFloat(amount) <= 0) {
+    return res.json({ code: '1002', message: 'Invalid amount' });
+  }
+  if (!accountNo) {
+    return res.json({ code: '1002', message: 'accountNo is required' });
+  }
+  if (!productType) {
+    return res.json({ code: '1002', message: 'productType is required' });
+  }
+
+  const validProductTypes = ['GCASH', 'PAYMAYA', 'BANKRT', 'COINS', 'GRABPAY'];
+  if (!validProductTypes.includes(productType)) {
+    return res.json({ code: '1002', message: `Invalid productType. Must be one of: ${validProductTypes.join(', ')}` });
+  }
+
+  const parsedAmount = parseFloat(amount);
+  const credential = findCredentialById(session.credentialId);
+
+  if (!credential || credential.walletBalance < parsedAmount) {
+    return res.json({ code: '1001', message: 'Insufficient wallet balance' });
+  }
+
+  const orderNo = 'PO' + generateRandomString(10, 'numeric');
+  const transactionId = generateV5TransactionId();
+  const fee = productType === 'BANKRT' ? 25 : 15; // Bank transfers have higher fee
+
+  const tx = {
+    id: uuidv4(),
+    credentialId: session.credentialId,
+    type: 'payout',
+    transactionId,
+    orderNo,
+    sign: generateV5Sign(),
+    amount: parsedAmount,
+    fee,
+    productType,
+    accountNo,
+    status: 'PENDING',
+    webhookUrl: payoutCallbackUrl || '',
+    createdAt: new Date().toISOString()
+  };
+
+  db.transactions.push(tx);
+
+  // Deduct from wallet
+  const credIndex = db.credentials.findIndex(c => c.id === session.credentialId);
+  if (credIndex !== -1) {
+    db.credentials[credIndex].walletBalance -= parsedAmount;
+  }
+  saveDB(db);
+
+  // Auto-complete payout after 2 seconds (sandbox simulation)
+  setTimeout(async () => {
+    const txIndex = db.transactions.findIndex(t => t.transactionId === transactionId);
+    if (txIndex !== -1 && db.transactions[txIndex].status === 'PENDING') {
+      db.transactions[txIndex].status = 'SUCCESS';
+      db.transactions[txIndex].completedAt = new Date().toISOString();
+      saveDB(db);
+
+      // Send webhook if configured
+      if (tx.webhookUrl) {
+        const payload = {
+          orderNo: tx.orderNo,
+          status: '2',
+          amount: tx.amount.toString(),
+          fee: tx.fee.toString(),
+          productType: tx.productType,
+          message: 'success',
+          transactionId: tx.transactionId,
+          successTime: new Date().toISOString().replace('T', ' ').substring(0, 19)
+        };
+        await sendWebhook(tx.webhookUrl, payload);
+      }
+    }
+  }, 2000);
+
+  res.json({
+    code: '1000',
+    message: 'success',
+    orderNo,
+    transactionId,
+    amount: parsedAmount,
+    fee
+  });
+});
+
+// V5 Dashboard: Get wallet stats
+app.get('/v5/payin/dashboard', (req, res) => {
+  const session = validateToken(req);
+  if (!session) return res.status(401).json({ code: '1003', message: 'Unauthorized' });
+
+  const days = parseInt(req.query.days) || 30;
+  const cutoffDate = new Date(Date.now() - days * 24 * 60 * 60 * 1000);
+
+  const credential = findCredentialById(session.credentialId);
+  const userTxs = db.transactions.filter(t =>
+    t.credentialId === session.credentialId &&
+    new Date(t.createdAt) >= cutoffDate
+  );
+
+  const payinTxs = userTxs.filter(t => t.type === 'cashin');
+  const payoutTxs = userTxs.filter(t => t.type === 'payout');
+  const successPayins = payinTxs.filter(t => t.status === 'SUCCESS');
+
+  res.json({
+    code: '1000',
+    message: 'success',
+    data: {
+      walletBalance: credential ? credential.walletBalance : 0,
+      totalPayin: successPayins.reduce((sum, t) => sum + t.amount, 0),
+      totalPayout: payoutTxs.filter(t => t.status === 'SUCCESS').reduce((sum, t) => sum + t.amount, 0),
+      payinCount: payinTxs.length,
+      payoutCount: payoutTxs.length,
+      successRate: payinTxs.length > 0 ? Math.round((successPayins.length / payinTxs.length) * 1000) / 10 : 0
+    }
+  });
+});
+
+// V5 Export: Export transactions as CSV or JSON
+app.get('/v5/payin/export', (req, res) => {
+  const session = validateToken(req);
+  if (!session) return res.status(401).json({ code: '1003', message: 'Unauthorized' });
+
+  const { status, date_from, date_to, product_type, order_no } = req.query;
+
+  let userTxs = db.transactions.filter(t =>
+    t.credentialId === session.credentialId && t.type === 'cashin'
+  );
+
+  // Apply filters
+  if (status !== undefined) {
+    const statusNum = parseInt(status);
+    userTxs = userTxs.filter(t => mapStatusToV5(t.status) === statusNum);
+  }
+  if (date_from) {
+    const fromDate = new Date(date_from);
+    userTxs = userTxs.filter(t => new Date(t.createdAt) >= fromDate);
+  }
+  if (date_to) {
+    const toDate = new Date(date_to);
+    toDate.setHours(23, 59, 59, 999);
+    userTxs = userTxs.filter(t => new Date(t.createdAt) <= toDate);
+  }
+  if (product_type) {
+    userTxs = userTxs.filter(t => t.productType === product_type);
+  }
+  if (order_no) {
+    userTxs = userTxs.filter(t => t.orderNo === order_no);
+  }
+
+  // Check Accept header for CSV
+  const acceptHeader = req.headers.accept || '';
+  if (acceptHeader.includes('text/csv')) {
+    // Return CSV
+    const csvHeader = 'Order No,Merchant ID,Status,Status Message,Product Type,Amount,Actual Amount,Transaction ID,Unique ID,Message,Created At,Updated At,Webhook Received';
+    const csvRows = userTxs.map(tx => {
+      const credential = findCredentialById(tx.credentialId);
+      return [
+        tx.orderNo || '',
+        credential?.username || '',
+        mapStatusToV5(tx.status),
+        tx.status.toLowerCase(),
+        tx.productType || 'QRPH_GCASH',
+        tx.amount.toFixed(2),
+        (tx.accAmount || tx.amount).toFixed(2),
+        tx.transactionId,
+        tx.sign || '',
+        tx.status === 'SUCCESS' ? 'success' : tx.status.toLowerCase(),
+        tx.createdAt,
+        tx.completedAt || tx.createdAt,
+        tx.webhookUrl ? 'Yes' : 'No'
+      ].join(',');
+    });
+
+    res.setHeader('Content-Type', 'text/csv');
+    res.setHeader('Content-Disposition', 'attachment; filename=transactions.csv');
+    return res.send([csvHeader, ...csvRows].join('\n'));
+  }
+
+  // Return JSON
+  res.json({
+    code: '1000',
+    message: 'success',
+    data: userTxs.map(tx => ({
+      orderNo: tx.orderNo || '',
+      merchantId: findCredentialById(tx.credentialId)?.username || '',
+      status: mapStatusToV5(tx.status),
+      statusMessage: tx.status.toLowerCase(),
+      productType: tx.productType || 'QRPH_GCASH',
+      amount: tx.amount,
+      actualAmount: tx.accAmount || tx.amount,
+      transactionId: tx.transactionId,
+      uniqueId: tx.sign || '',
+      message: tx.status === 'SUCCESS' ? 'success' : tx.status.toLowerCase(),
+      createdAt: tx.createdAt,
+      updatedAt: tx.completedAt || tx.createdAt,
+      webhookReceived: tx.webhookUrl ? 'Yes' : 'No'
+    }))
+  });
+});
+
+// V5 Checkout page (redirects to payment page)
+app.get('/checkout/:cashInId', (req, res) => {
+  res.redirect(`/api/cash_in/${req.params.cashInId}`);
+});
+
+app.get('/health', (req, res) => res.json({ status: 'ok', service: 'directpay-sandbox', version: '2.0.0' }));
+
+app.listen(PORT, '0.0.0.0', () => console.log(`🧪 DirectPay Sandbox running at http://localhost:${PORT}`));
 
 export default app;
