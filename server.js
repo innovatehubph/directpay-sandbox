@@ -832,19 +832,19 @@ Response:
 
     <div class="glass rounded-xl p-6 mb-6">
       <h2 class="text-lg font-semibold mb-4">Payout Endpoints</h2>
-      <div class="p-4 bg-white/5 rounded-lg">
+      <div class="p-4 bg-white/5 rounded-lg mb-4">
         <div class="flex items-center gap-2 mb-2">
           <span class="px-2 py-1 bg-green-500/20 text-green-400 rounded text-xs font-mono">POST</span>
           <code class="text-sm">/v5/payout/create</code>
         </div>
-        <p class="text-white/60 text-sm">Create a payout/disbursement</p>
+        <p class="text-white/60 text-sm">Create a payout/disbursement to e-wallets or bank accounts</p>
         <details class="mt-2">
           <summary class="text-primary text-sm cursor-pointer">View Request/Response</summary>
           <pre class="mt-2 p-3 bg-black/30 rounded text-xs overflow-auto">Request:
 {
   "amount": 500.00,
   "accountNo": "09171234567",
-  "productType": "GCASH",  // GCASH, PAYMAYA, BANKRT, COINS, GRABPAY
+  "productType": "GCASH",
   "payoutCallbackUrl": "https://your-site.com/payout-webhook"
 }
 
@@ -858,6 +858,53 @@ Response:
   "fee": 15.00
 }</pre>
         </details>
+      </div>
+      <div class="mt-4">
+        <h3 class="text-sm font-semibold mb-2 text-white/80">Supported Payout Channels</h3>
+        <div class="overflow-x-auto">
+          <table class="w-full text-xs">
+            <thead>
+              <tr class="text-left text-white/60 border-b border-white/10">
+                <th class="pb-2 pr-4">productType</th>
+                <th class="pb-2 pr-4">Channel</th>
+                <th class="pb-2 pr-4">accountNo Format</th>
+                <th class="pb-2">Fee</th>
+              </tr>
+            </thead>
+            <tbody class="text-white/80">
+              <tr class="border-b border-white/5">
+                <td class="py-2 pr-4"><code class="text-green-400">GCASH</code></td>
+                <td class="py-2 pr-4">GCash</td>
+                <td class="py-2 pr-4">11-digit mobile (09...)</td>
+                <td class="py-2">₱15.00</td>
+              </tr>
+              <tr class="border-b border-white/5">
+                <td class="py-2 pr-4"><code class="text-blue-400">PAYMAYA</code></td>
+                <td class="py-2 pr-4">Maya</td>
+                <td class="py-2 pr-4">11-digit mobile (09...)</td>
+                <td class="py-2">₱15.00</td>
+              </tr>
+              <tr class="border-b border-white/5">
+                <td class="py-2 pr-4"><code class="text-purple-400">GRABPAY</code></td>
+                <td class="py-2 pr-4">GrabPay</td>
+                <td class="py-2 pr-4">11-digit mobile (09...)</td>
+                <td class="py-2">₱15.00</td>
+              </tr>
+              <tr class="border-b border-white/5">
+                <td class="py-2 pr-4"><code class="text-orange-400">COINS</code></td>
+                <td class="py-2 pr-4">Coins.ph</td>
+                <td class="py-2 pr-4">11-digit mobile (09...)</td>
+                <td class="py-2">₱15.00</td>
+              </tr>
+              <tr>
+                <td class="py-2 pr-4"><code class="text-amber-400">BANKRT</code></td>
+                <td class="py-2 pr-4">Bank Transfer (InstaPay)</td>
+                <td class="py-2 pr-4">Bank account number</td>
+                <td class="py-2">₱25.00</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
       </div>
     </div>
 
